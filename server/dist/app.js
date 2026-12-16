@@ -1,6 +1,8 @@
 import cors from 'cors';
 import express from 'express';
+import { aiRouter } from './modules/ai/ai.routes.js';
 import { chatsRouter } from './modules/chats/chats.routes.js';
+import { connectionsRouter, internalWhatsAppRouter, } from './modules/connections/connections.routes.js';
 import { embeddingsRouter } from './modules/embeddings/embeddings.routes.js';
 import { importsRouter } from './modules/imports/imports.routes.js';
 import { messagesRouter } from './modules/messages/messages.routes.js';
@@ -17,5 +19,8 @@ export function createApp() {
     app.use('/api/messages', messagesRouter);
     app.use('/api/search', searchRouter);
     app.use('/api/embeddings', embeddingsRouter);
+    app.use('/api/connections', connectionsRouter);
+    app.use('/api/internal/whatsapp', internalWhatsAppRouter);
+    app.use('/api', aiRouter);
     return app;
 }

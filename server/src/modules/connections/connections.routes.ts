@@ -1,15 +1,18 @@
 import { Router, type NextFunction, type Request, type Response } from 'express'
 import { env } from '../../config/env.js'
 import {
+  answerWhatsAppSelfCommand,
   connectWhatsApp,
   disconnectWhatsApp,
   getEnabledExternalChatIds,
+  getWhatsAppBotSettings,
   getWhatsAppConnectionSummary,
   ingestWhatsAppBatch,
   listWhatsAppChats,
   syncWhatsAppChats,
   toggleChatSync,
   updateDbConnectionStatus,
+  updateWhatsAppBotSettings,
 } from './connections.service.js'
 
 export const connectionsRouter = Router()
@@ -64,6 +67,31 @@ internalWhatsAppRouter.get('/enabled-chats', async (_req, res) => {
   } catch (err) {
     console.error('Get enabled chats failed:', err)
     res.status(500).json({ error: 'Failed to load enabled chats.' })
+  }
+})
+
+internalWhatsAppRouter.get('/bot-settings', async (_req, res) => {
+  try {
+    const settings = await getWhatsAppBotSettings()
+    res.json(settings)
+  } catch (err) {
+    console.error('Get bot settings failed:', err)
+    res.status(500).json({ error: 'Failed to load bot settings.' })
+  }
+})
+
+internalWhatsAppRouter.post('/ask', async (req, res) => {
+  const question = String(req.body?.question || '').trim()
+  if (!question) {
+    res.status(400).json({ error: 'Question cannot be empty.' })
+    return
+  }
+  try {
+    const result = await answerWhatsAppSelfCommand(question)
+    res.json(result)
+  } catch (err) {
+    console.error('Internal WhatsApp ask failed:', err)
+    res.status(500).json({ error: 'Failed to generate Recall reply.' })
   }
 })
 
@@ -155,5 +183,23 @@ connectionsRouter.post('/whatsapp/chats/toggle', async (req, res) => {
     res.status(500).json({
       error: err instanceof Error ? err.message : 'Failed to update chat sync state',
     })
+  }
+})
+
+connectionsRouter.get('/whatsapp/bot-settings', async (_req, res) => {
+  try {
+    const settings = await getWhatsAppBotSettings()
+    res.json(settings)
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load bot settings' })
+  }
+})
+
+connectionsRouter.post('/whatsapp/bot-settings', async (req, res) => {
+  try {
+    const settings = await updateWhatsAppBotSettings(req.body || {})
+    res.json(settings)
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update bot settings' })
   }
 })

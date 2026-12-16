@@ -54,3 +54,28 @@ export async function fetchEnabledSyncChatIds(): Promise<Set<string>> {
     return new Set()
   }
 }
+
+export interface BotSettingsPayload {
+  selfBotEnabled: boolean
+  commandPrefix: string
+  selfChatId: string | null
+  includeSourcesInReply?: boolean
+}
+
+export async function fetchBotSettings(): Promise<BotSettingsPayload | null> {
+  try {
+    const res = await fetch(`${RECALL_API_URL}/api/internal/whatsapp/bot-settings`, {
+      headers: { 'x-internal-token': INTERNAL_SECRET },
+    })
+    if (!res.ok) return null
+    return (await res.json()) as BotSettingsPayload
+  } catch {
+    return null
+  }
+}
+
+export async function askRecallFromWhatsApp(question: string): Promise<{ replyText: string }> {
+  return postInternal('/api/internal/whatsapp/ask', { question }) as Promise<{
+    replyText: string
+  }>
+}

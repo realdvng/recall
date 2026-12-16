@@ -1,5 +1,6 @@
 import { env } from '../../config/env.js'
 import { pool } from '../../db/pool.js'
+import { askRecall } from '../ai/ai.service.js'
 import { generatePendingEmbeddings } from '../embeddings/embeddings.service.js'
 
 export interface IngestMessageItem {
@@ -169,10 +170,15 @@ export async function getWhatsAppConnectionSummary() {
     status: string
     account_name: string | null
     phone_number: string | null
+    self_bot_enabled: boolean
+    command_prefix: string
+    self_chat_id: string | null
+    include_sources_in_reply: boolean
     last_sync_at: string | null
     last_error: string | null
   }>(
-    `SELECT status, account_name, phone_number, last_sync_at, last_error
+    `SELECT status, account_name, phone_number, self_bot_enabled, command_prefix,
+            self_chat_id, include_sources_in_reply, last_sync_at, last_error
      FROM whatsapp_connections
      WHERE user_id = 1 AND provider = 'whatsapp_web'`,
   )
@@ -216,6 +222,12 @@ export async function getWhatsAppConnectionSummary() {
     lastSyncAt: dbConn?.last_sync_at ?? null,
     chatsImported: stats.chats_imported,
     messagesImported: stats.messages_imported,
+    botSettings: {
+      selfBotEnabled: dbConn?.self_bot_enabled ?? true,
+      commandPrefix: dbConn?.command_prefix ?? '/recall',
+      selfChatId: dbConn?.self_chat_id ?? null,
+      includeSourcesInReply: dbConn?.include_sources_in_reply ?? false,
+    },
   }
 }
 
@@ -313,4 +325,128 @@ export async function toggleChatSync(params: {
   }).catch(() => undefined)
 
   return { externalChatId: params.externalChatId, syncEnabled: params.enabled }
+}
+
+export interface WhatsAppBotSettings {
+  selfBotEnabled: boolean
+  commandPrefix: string
+  selfChatId: string | null
+  includeSourcesInReply: boolean
+}
+
+export async function getWhatsAppBotSettings(): Promise<WhatsAppBotSettings> {
+  const res = await pool.query<{
+    self_bot_enabled: boolean
+    command_prefix: string
+    self_chat_id: string | null
+    include_sources_in_reply: boolean
+  }>(
+    `SELECT self_bot_enabled, command_prefix, self_chat_id, include_sources_in_reply
+     FROM whatsapp_connections
+     WHERE user_id = 1 AND provider = 'whatsapp_web'`,
+  )
+  const row = res.rows[0]
+  return {
+    selfBotEnabled: row?.self_bot_enabled ?? true,
+    commandPrefix: row?.command_prefix ?? '/recall',
+    selfChatId: row?.self_chat_id ?? null,
+    includeSourcesInReply: row?.include_sources_in_reply ?? false,
+  }
+}
+
+export async function updateWhatsAppBotSettings(
+  input: Partial<WhatsAppBotSettings>,
+): Promise<WhatsAppBotSettings> {
+  const current = await getWhatsAppBotSettings()
+  const next: WhatsAppBotSettings = {
+    selfBotEnabled:
+      typeof input.selfBotEnabled === 'boolean'
+        ? input.selfBotEnabled
+        : current.selfBotEnabled,
+    commandPrefix:
+      typeof input.commandPrefix === 'string' && input.commandPrefix.trim()
+        ? input.commandPrefix.trim()
+        : current.commandPrefix,
+    selfChatId:
+      input.selfChatId !== undefined
+        ? input.selfChatId?.trim() || null
+        : current.selfChatId,
+    includeSourcesInReply:
+      typeof input.includeSourcesInReply === 'boolean'
+        ? input.includeSourcesInReply
+        : current.includeSourcesInReply,
+  }
+
+  await pool.query(
+    `INSERT INTO whatsapp_connections (
+       user_id, provider, self_bot_enabled, command_prefix, self_chat_id, include_sources_in_reply, updated_at
+     )
+     VALUES (1, 'whatsapp_web', $1, $2, $3, $4, NOW())
+     ON CONFLICT (user_id, provider)
+     DO UPDATE SET
+       self_bot_enabled = EXCLUDED.self_bot_enabled,
+       command_prefix = EXCLUDED.command_prefix,
+       self_chat_id = EXCLUDED.self_chat_id,
+       include_sources_in_reply = EXCLUDED.include_sources_in_reply,
+       updated_at = NOW()`,
+    [
+      next.selfBotEnabled,
+      next.commandPrefix,
+      next.selfChatId,
+      next.includeSourcesInReply,
+    ],
+  )
+
+  await callConnector('/bot-settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(next),
+  }).catch(() => undefined)
+
+  return next
+}
+
+export async function answerWhatsAppSelfCommand(question: string) {
+  const connRes = await pool.query<{
+    self_qa_session_id: number | null
+    include_sources_in_reply: boolean
+  }>(
+    `SELECT self_qa_session_id::int, include_sources_in_reply
+     FROM whatsapp_connections
+     WHERE user_id = 1 AND provider = 'whatsapp_web'`,
+  )
+
+  const sessionId = connRes.rows[0]?.self_qa_session_id ?? null
+  const includeSources = connRes.rows[0]?.include_sources_in_reply ?? false
+
+  const rag = await askRecall({
+    question,
+    sessionId,
+    chatId: null,
+    topK: 10,
+  })
+
+  if (rag.sessionId !== sessionId) {
+    await pool.query(
+      `UPDATE whatsapp_connections
+       SET self_qa_session_id = $1, updated_at = NOW()
+       WHERE user_id = 1 AND provider = 'whatsapp_web'`,
+      [rag.sessionId],
+    )
+  }
+
+  let replyText = `🤖 *Recall:*\n${rag.answer}`
+  if (includeSources && rag.citations.length > 0) {
+    const refs = Array.from(
+      new Set(rag.citations.slice(0, 3).map((c) => `${c.sender} (${c.chatName})`)),
+    )
+    replyText += `\n\n_Sources: ${refs.join(', ')}_`
+  }
+
+  return {
+    replyText,
+    sessionId: rag.sessionId,
+    providerUsed: rag.providerUsed,
+    citationsCount: rag.citations.length,
+  }
 }

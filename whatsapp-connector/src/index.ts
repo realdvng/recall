@@ -76,6 +76,11 @@ app.post('/enabled-chats', (req, res) => {
   res.json({ ok: true, count: externalChatIds.length })
 })
 
+app.post('/bot-settings', (req, res) => {
+  manager.getListener().setBotSettings(req.body || {})
+  res.json({ ok: true })
+})
+
 app.listen(PORT, () => {
   console.log(`Recall WhatsApp Connector listening on http://localhost:${PORT}`)
   const savedSessionDir = path.resolve('.wwebjs_auth', 'session-recall-whatsapp')

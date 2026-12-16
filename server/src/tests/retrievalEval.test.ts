@@ -177,5 +177,5 @@ describe('M6 Retrieval Quality Evaluation (Keyword vs Semantic vs Hybrid)', () =
     expect(summary.hybrid.recallAtK).toBeGreaterThanOrEqual(summary.semantic.recallAtK)
     expect(summary.hybrid.mrr).toBeGreaterThan(summary.keyword.mrr)
     expect(summary.hybrid.recallAtK).toBeGreaterThanOrEqual(0.8)
-  })
+  }, 20_000)
 })

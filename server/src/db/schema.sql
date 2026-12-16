@@ -136,11 +136,22 @@ CREATE TABLE IF NOT EXISTS whatsapp_connections (
   status TEXT NOT NULL DEFAULT 'disconnected',
   account_name TEXT,
   phone_number TEXT,
+  self_bot_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  command_prefix TEXT NOT NULL DEFAULT '/recall',
+  self_chat_id TEXT,
+  include_sources_in_reply BOOLEAN NOT NULL DEFAULT FALSE,
+  self_qa_session_id BIGINT REFERENCES qa_sessions(id) ON DELETE SET NULL,
   last_sync_at TIMESTAMPTZ,
   last_error TEXT,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (user_id, provider)
 );
+
+ALTER TABLE whatsapp_connections ADD COLUMN IF NOT EXISTS self_bot_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE whatsapp_connections ADD COLUMN IF NOT EXISTS command_prefix TEXT NOT NULL DEFAULT '/recall';
+ALTER TABLE whatsapp_connections ADD COLUMN IF NOT EXISTS self_chat_id TEXT;
+ALTER TABLE whatsapp_connections ADD COLUMN IF NOT EXISTS include_sources_in_reply BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE whatsapp_connections ADD COLUMN IF NOT EXISTS self_qa_session_id BIGINT REFERENCES qa_sessions(id) ON DELETE SET NULL;
 
 INSERT INTO whatsapp_connections (user_id, provider, status)
 VALUES (1, 'whatsapp_web', 'disconnected')

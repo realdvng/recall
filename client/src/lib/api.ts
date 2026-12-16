@@ -156,6 +156,13 @@ export async function fetchMessagesAround(
   return data.messages
 }
 
+export interface WhatsAppBotSettings {
+  selfBotEnabled: boolean
+  commandPrefix: string
+  selfChatId: string | null
+  includeSourcesInReply: boolean
+}
+
 export interface WhatsAppConnectionSummary {
   connectorOnline: boolean
   status: string
@@ -167,6 +174,7 @@ export interface WhatsAppConnectionSummary {
   lastSyncAt: string | null
   chatsImported: number
   messagesImported: number
+  botSettings?: WhatsAppBotSettings
 }
 
 export interface WhatsAppAccessibleChat {
@@ -234,6 +242,19 @@ export async function toggleWhatsAppChatLiveSync(params: {
   })
   const data = await res.json()
   if (!res.ok) throw new Error(data.error || 'Toggle failed')
+  return data
+}
+
+export async function saveWhatsAppBotSettings(
+  settings: Partial<WhatsAppBotSettings>,
+): Promise<WhatsAppBotSettings> {
+  const res = await fetch('/api/connections/whatsapp/bot-settings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings),
+  })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Failed to save bot settings')
   return data
 }
 

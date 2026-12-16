@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
+  Bot,
   CheckCircle2,
   Link,
   Loader2,
@@ -14,6 +15,7 @@ import {
   disconnectWhatsAppAccount,
   fetchWhatsAppChats,
   fetchWhatsAppStatus,
+  saveWhatsAppBotSettings,
   syncSelectedWhatsAppChats,
   toggleWhatsAppChatLiveSync,
   type WhatsAppAccessibleChat,
@@ -35,10 +37,22 @@ export function ConnectionsPanel({ onSynced }: ConnectionsPanelProps) {
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  const [selfBotEnabled, setSelfBotEnabled] = useState(true)
+  const [commandPrefix, setCommandPrefix] = useState('/recall')
+  const [selfChatId, setSelfChatId] = useState('')
+  const [includeSources, setIncludeSources] = useState(false)
+  const [savingBot, setSavingBot] = useState(false)
+
   async function refreshStatus() {
     try {
       const data = await fetchWhatsAppStatus()
       setSummary(data)
+      if (data.botSettings) {
+        setSelfBotEnabled(data.botSettings.selfBotEnabled)
+        setCommandPrefix(data.botSettings.commandPrefix)
+        setSelfChatId(data.botSettings.selfChatId || '')
+        setIncludeSources(data.botSettings.includeSourcesInReply)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load connection status')
     }
@@ -156,6 +170,30 @@ export function ConnectionsPanel({ onSynced }: ConnectionsPanelProps) {
       setError(err instanceof Error ? err.message : 'Sync failed')
     } finally {
       setSyncing(false)
+    }
+  }
+
+  async function handleSaveBotSettings() {
+    setSavingBot(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const saved = await saveWhatsAppBotSettings({
+        selfBotEnabled,
+        commandPrefix: commandPrefix.trim() || '/recall',
+        selfChatId: selfChatId || null,
+        includeSourcesInReply: includeSources,
+      })
+      setCommandPrefix(saved.commandPrefix)
+      setNotice(
+        saved.selfBotEnabled
+          ? `Self-chat bot active! Send "${saved.commandPrefix} <your question>" in your WhatsApp (You) chat.`
+          : 'Self-chat bot paused.',
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save self-chat bot settings')
+    } finally {
+      setSavingBot(false)
     }
   }
 
@@ -313,6 +351,84 @@ export function ConnectionsPanel({ onSynced }: ConnectionsPanelProps) {
             )}
           </div>
         )}
+      </div>
+
+      {/* WhatsApp (You) Self-Chat Command Bot */}
+      <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Bot className="h-5 w-5 text-cyan-400" />
+            <div>
+              <h3 className="text-sm font-semibold text-white">
+                WhatsApp “(You)” Self-Chat Command Bot
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Message yourself starting with <code className="text-cyan-300">{commandPrefix || '/recall'}</code> and Recall replies directly inside that chat.
+              </p>
+            </div>
+          </div>
+
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-200">
+            <input
+              type="checkbox"
+              checked={selfBotEnabled}
+              onChange={(e) => setSelfBotEnabled(e.target.checked)}
+              className="accent-emerald-500"
+            />
+            Enabled
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-zinc-400">Command Prefix Flag</label>
+            <input
+              type="text"
+              value={commandPrefix}
+              onChange={(e) => setCommandPrefix(e.target.value)}
+              placeholder="/recall"
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 font-mono text-zinc-100 focus:border-emerald-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-zinc-400">Your “(You)” Chat</label>
+            <select
+              value={selfChatId}
+              onChange={(e) => setSelfChatId(e.target.value)}
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-zinc-100 focus:border-emerald-500 focus:outline-none"
+            >
+              <option value="">Auto-detect (self-chat)</option>
+              {chats
+                .filter((c) => !c.isGroup)
+                .map((c) => (
+                  <option key={c.externalChatId} value={c.externalChatId}>
+                    {c.chatName} ({c.externalChatId})
+                  </option>
+                ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-400">
+            <input
+              type="checkbox"
+              checked={includeSources}
+              onChange={(e) => setIncludeSources(e.target.checked)}
+              className="accent-emerald-500"
+            />
+            Include brief source names in WhatsApp reply
+          </label>
+
+          <button
+            type="button"
+            disabled={savingBot}
+            onClick={() => void handleSaveBotSettings()}
+            className="rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-4 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/25 disabled:opacity-50"
+          >
+            {savingBot ? 'Saving...' : 'Save Bot Settings'}
+          </button>
+        </div>
       </div>
 
       {/* Selective Chat Sync List */}

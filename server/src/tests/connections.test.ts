@@ -120,5 +120,33 @@ describe('M12 Direct WhatsApp incremental ingestion & deduplication', () => {
     const statusData = await statusRes.json()
     expect(statusData.chatsImported).toBeGreaterThanOrEqual(1)
     expect(statusData.messagesImported).toBeGreaterThanOrEqual(3)
+
+    // 4. Self-chat bot settings + internal /ask command reply
+    const settingsRes = await fetch(`${baseUrl}/api/connections/whatsapp/bot-settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        selfBotEnabled: true,
+        commandPrefix: '/recall',
+        includeSourcesInReply: true,
+      }),
+    })
+    expect(settingsRes.status).toBe(200)
+
+    const askRes = await fetch(`${baseUrl}/api/internal/whatsapp/ask`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-internal-token': env.connectorInternalSecret,
+      },
+      body: JSON.stringify({
+        question: 'What link was shared for Kubernetes?',
+      }),
+    })
+    expect(askRes.status).toBe(200)
+    const askData = await askRes.json()
+    expect(askData.replyText).toContain('🤖 *Recall:*')
+    expect(askData.replyText.toLowerCase()).toContain('kubernetes')
+    expect(askData.replyText).toContain('_Sources:')
   })
 })
