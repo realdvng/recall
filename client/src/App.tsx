@@ -1,13 +1,17 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import {
+  Bot,
   Cpu,
   Database,
+  Link,
   Link2,
   MessageSquareText,
   Search,
   Trash2,
   Upload,
 } from 'lucide-react'
+import { AskRecallPanel } from './components/AskRecallPanel'
+import { ConnectionsPanel } from './components/ConnectionsPanel'
 import { SearchResultCard } from './components/SearchResultCard'
 import {
   deleteChat,
@@ -19,6 +23,7 @@ import {
   type ChatSummary,
   type EmbeddingStatus,
   type SearchHit,
+  type SearchMode,
 } from './lib/api'
 
 const SAMPLE_WHATSAPP_CHAT = `14/12/26, 6:28 pm - Messages and calls are end-to-end encrypted. No one outside of this chat, not even WhatsApp, can read or listen to them.
@@ -30,6 +35,7 @@ Includes hands-on labs for containers, volumes, and compose.
 14/12/26, 6:36 pm - Rohan: <Media omitted>`
 
 export default function App() {
+  const [activeTab, setActiveTab] = useState<'ask' | 'search' | 'connections'>('ask')
   const [chats, setChats] = useState<ChatSummary[]>([])
   const [selectedChatId, setSelectedChatId] = useState<number | null>(null)
 
@@ -41,10 +47,13 @@ export default function App() {
   const [importNotice, setImportNotice] = useState<string | null>(null)
 
   const [query, setQuery] = useState('')
+  const [searchMode, setSearchMode] = useState<SearchMode>('hybrid')
   const [senderFilter, setSenderFilter] = useState('')
   const [linksOnly, setLinksOnly] = useState(false)
   const [searching, setSearching] = useState(false)
   const [results, setResults] = useState<SearchHit[] | null>(null)
+  const [activeSearchMode, setActiveSearchMode] = useState<SearchMode>('hybrid')
+  const [searchFallback, setSearchFallback] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const [embeddingStatus, setEmbeddingStatus] = useState<EmbeddingStatus | null>(null)
@@ -117,6 +126,7 @@ export default function App() {
     if (!query.trim() && !linksOnly && !senderFilter.trim()) return
     setSearching(true)
     setError(null)
+    setSearchFallback(null)
     try {
       const data = await searchMessages({
         q: query,
@@ -124,8 +134,11 @@ export default function App() {
         sender: senderFilter,
         hasLinks: linksOnly,
         contextWindow: 2,
+        mode: searchMode,
       })
       setResults(data.results)
+      setActiveSearchMode(data.mode)
+      setSearchFallback(data.fallbackReason ?? null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Search failed')
     } finally {
@@ -169,16 +182,56 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-base font-bold tracking-tight text-white">
-                Recall <span className="font-normal text-zinc-400">· Phase 1 (M1–M5)</span>
+                Recall <span className="font-normal text-zinc-400">· Phase 1 (M1–M7 + M12)</span>
               </h1>
               <p className="text-xs text-zinc-500">
-                WhatsApp Ingestion · PostgreSQL + pgvector · Embedding Pipeline
+                WhatsApp Export &amp; Live Sync · Hybrid Search (RRF) · Grounded RAG Q&amp;A
               </p>
             </div>
           </div>
-          <span className="rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-400">
-            {chats.length} imported chat{chats.length === 1 ? '' : 's'}
-          </span>
+          <div className="flex items-center gap-3">
+            <div className="flex rounded-xl border border-zinc-800 bg-zinc-900 p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setActiveTab('ask')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium transition ${
+                  activeTab === 'ask'
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Bot className="h-3.5 w-3.5" />
+                Ask Recall
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('search')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium transition ${
+                  activeTab === 'search'
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Search className="h-3.5 w-3.5" />
+                Search
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('connections')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium transition ${
+                  activeTab === 'connections'
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Link className="h-3.5 w-3.5" />
+                Connections
+              </button>
+            </div>
+            <span className="rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1 text-xs text-zinc-400">
+              {chats.length} imported chat{chats.length === 1 ? '' : 's'}
+            </span>
+          </div>
         </div>
       </header>
 
@@ -363,8 +416,14 @@ export default function App() {
           </div>
         </div>
 
-        {/* Right column: Keyword Search & Nearby Context */}
+        {/* Right column: Ask Recall (M7), Connections (M12), or Hybrid Search (M6) */}
         <div className="space-y-5 lg:col-span-8">
+          {activeTab === 'ask' ? (
+            <AskRecallPanel selectedChatId={selectedChatId} />
+          ) : activeTab === 'connections' ? (
+            <ConnectionsPanel onSynced={loadChats} />
+          ) : (
+            <>
           <form
             onSubmit={handleSearch}
             className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 space-y-3"
@@ -389,31 +448,56 @@ export default function App() {
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-400">
-              <input
-                type="text"
-                value={senderFilter}
-                onChange={(e) => setSenderFilter(e.target.value)}
-                placeholder="Filter by sender..."
-                className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 placeholder-zinc-600 focus:border-emerald-500 focus:outline-none"
-              />
-              <label className="inline-flex cursor-pointer items-center gap-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-400">
+              <div className="flex flex-wrap items-center gap-4">
                 <input
-                  type="checkbox"
-                  checked={linksOnly}
-                  onChange={(e) => setLinksOnly(e.target.checked)}
-                  className="accent-emerald-500"
+                  type="text"
+                  value={senderFilter}
+                  onChange={(e) => setSenderFilter(e.target.value)}
+                  placeholder="Filter by sender..."
+                  className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 placeholder-zinc-600 focus:border-emerald-500 focus:outline-none"
                 />
-                <Link2 className="h-3.5 w-3.5 text-cyan-400" />
-                Only messages with links
-              </label>
-              {selectedChatId && (
-                <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
-                  Filtered to selected chat
-                </span>
-              )}
+                <label className="inline-flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={linksOnly}
+                    onChange={(e) => setLinksOnly(e.target.checked)}
+                    className="accent-emerald-500"
+                  />
+                  <Link2 className="h-3.5 w-3.5 text-cyan-400" />
+                  Only messages with links
+                </label>
+                {selectedChatId && (
+                  <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-emerald-300">
+                    Filtered to selected chat
+                  </span>
+                )}
+              </div>
+
+              <div className="flex rounded-lg border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]">
+                {(['hybrid', 'semantic', 'keyword'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setSearchMode(m)}
+                    className={`rounded-md px-2.5 py-1 font-medium capitalize transition ${
+                      searchMode === m
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {m === 'hybrid' ? 'Hybrid (RRF)' : m}
+                  </button>
+                ))}
+              </div>
             </div>
           </form>
+
+          {searchFallback && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+              {searchFallback}
+            </div>
+          )}
 
           {error && (
             <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
@@ -439,12 +523,16 @@ export default function App() {
             <div className="space-y-4">
               <div className="text-xs text-zinc-400">
                 Found <strong className="text-white">{results.length}</strong> matching message
-                {results.length === 1 ? '' : 's'} (showing ±2 nearby messages for context):
+                {results.length === 1 ? '' : 's'} via{' '}
+                <strong className="capitalize text-emerald-300">{activeSearchMode}</strong> search
+                (showing ±2 nearby messages for context):
               </div>
               {results.map((hit) => (
                 <SearchResultCard key={hit.id} hit={hit} query={query} />
               ))}
             </div>
+          )}
+            </>
           )}
         </div>
       </main>

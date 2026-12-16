@@ -16,6 +16,11 @@ function formatDateTime(ts: string) {
 }
 
 export function SearchResultCard({ hit, query }: SearchResultCardProps) {
+  const simPct =
+    typeof hit.semanticSimilarity === 'number'
+      ? Math.round(hit.semanticSimilarity * 100)
+      : null
+
   return (
     <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 transition hover:border-zinc-700">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/80 pb-2.5 text-xs text-zinc-400">
@@ -28,6 +33,23 @@ export function SearchResultCard({ hit, query }: SearchResultCardProps) {
             <MessageSquare className="h-3 w-3 text-zinc-400" />
             {hit.chat_name}
           </span>
+          {hit.matchedBy && (
+            <span
+              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                hit.matchedBy === 'both'
+                  ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300'
+                  : hit.matchedBy === 'semantic'
+                    ? 'border-fuchsia-500/40 bg-fuchsia-500/15 text-fuchsia-300'
+                    : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+              }`}
+            >
+              {hit.matchedBy === 'both'
+                ? `Hybrid${simPct !== null ? ` · ${simPct}%` : ''}`
+                : hit.matchedBy === 'semantic'
+                  ? `Semantic${simPct !== null ? ` · ${simPct}%` : ''}`
+                  : 'Keyword'}
+            </span>
+          )}
         </div>
         <span className="inline-flex items-center gap-1.5 text-zinc-400">
           <Calendar className="h-3.5 w-3.5" />
